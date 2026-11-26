@@ -1,13 +1,17 @@
 # Builds the iPhone app on a GitHub-hosted Mac (no Mac needed at home).
 # Run it from GitHub: Actions → "iOS build" → Run workflow.
 #   upload off: compile check only (no Apple account needed)
-#   upload on:  signs with the App Store Connect API key and sends the build to TestFlight
+#   upload on:  signs with the distribution certificate + App Store profile and sends the build to TestFlight
 #
 # Secrets (Settings → Secrets and variables → Actions), needed for upload only:
-#   APPLE_TEAM_ID        10-character Team ID (developer.apple.com → Membership)
-#   ASC_KEY_ID           App Store Connect API key ID
-#   ASC_ISSUER_ID        API key Issuer ID
-#   ASC_KEY_P8           full text of the downloaded AuthKey_XXXX.p8 file
+#   ASC_KEY_ID             App Store Connect API key ID
+#   ASC_ISSUER_ID          API key Issuer ID
+#   ASC_KEY_P8             full text of the downloaded AuthKey_XXXX.p8 file
+#   IOS_DIST_P12           base64 of the Apple Distribution certificate + private key (.p12)
+#   IOS_DIST_P12_PASSWORD  its password
+#   IOS_PROFILE            base64 of the "Route Rush KC App Store" provisioning profile
+#   APPLE_TEAM_ID          Team ID (kept for reference; the project file has it too)
+# The certificate expires 2027-11-26: make a new one (and profile) before then.
 name: iOS build
 
 on:
@@ -55,28 +59,46 @@ jobs:
         if: ${{ inputs.upload }}
         working-directory: ios/App
         env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          IOS_DIST_P12: ${{ secrets.IOS_DIST_P12 }}
+          IOS_DIST_P12_PASSWORD: ${{ secrets.IOS_DIST_P12_PASSWORD }}
+          IOS_PROFILE: ${{ secrets.IOS_PROFILE }}
         run: |
           set -o pipefail
-          for v in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
+          for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 IOS_DIST_P12 IOS_DIST_P12_PASSWORD IOS_PROFILE; do
             if [ -z "${!v}" ]; then echo "::error::Missing secret $v"; exit 1; fi
           done
-          KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
-          printf '%s\n' "$ASC_KEY_P8" > "$KEY"
-          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+
+          # Signing certificate into a temporary keychain
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KC_PASS="$(uuidgen)"
+          security create-keychain -p "$KC_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KC_PASS" "$KEYCHAIN"
+          printf '%s' "$IOS_DIST_P12" | base64 --decode > "$RUNNER_TEMP/dist.p12"
+          security import "$RUNNER_TEMP/dist.p12" -P "$IOS_DIST_P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KC_PASS" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/dist.p12"
+
+          # App Store provisioning profile (old and Xcode 16+ locations)
+          printf '%s' "$IOS_PROFILE" | base64 --decode > "$RUNNER_TEMP/profile.mobileprovision"
+          UUID=$(security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" | plutil -extract UUID raw -)
+          for d in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$d"
+            cp "$RUNNER_TEMP/profile.mobileprovision" "$d/$UUID.mobileprovision"
+          done
 
           # Build number = this workflow's run number, so every upload is higher than the last.
-          # Signed straight with the distribution certificate: a development profile
-          # would need registered test devices, and TestFlight doesn't.
+          # Signing settings (manual, Apple Distribution, the profile) are in the Xcode project.
           xcodebuild archive -project App.xcodeproj -scheme App -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
-            CODE_SIGN_IDENTITY="Apple Distribution" \
-            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" "${AUTH[@]}" | tail -n 60
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" | tail -n 60
 
+          KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY"
           cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -84,14 +106,19 @@ jobs:
           <dict>
             <key>method</key><string>app-store-connect</string>
             <key>destination</key><string>upload</string>
-            <key>teamID</key><string>$APPLE_TEAM_ID</string>
-            <key>signingStyle</key><string>automatic</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>com.qwaysarproductions.routerush</key><string>Route Rush KC App Store</string>
+            </dict>
             <key>manageAppVersionAndBuildNumber</key><false/>
           </dict>
           </plist>
           EOF
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
-            "${AUTH[@]}" | tail -n 40
+            -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -n 40
           rm -f "$KEY"
+          security delete-keychain "$KEYCHAIN"
           echo "Uploaded build $GITHUB_RUN_NUMBER to TestFlight. It shows up in App Store Connect after Apple finishes processing (5-30 min)."
