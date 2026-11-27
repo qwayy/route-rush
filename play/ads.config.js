@@ -41,7 +41,7 @@ const ADS_CONFIG = {
   // iPhone app: its own AdMob app + ad units (AdMob → Apps → Add app → iOS).
   // Same rules as above; the App ID goes into ios/App/App/Info.plist on build.
   IOS: {
-    MODE: 'TEST',   // 'TEST' or 'LIVE'
+    MODE: 'LIVE',   // 'TEST' or 'LIVE'
     TEST: {
       appId: 'ca-app-pub-3940256099942544~1458002511',          // Google sample AdMob app ID (iOS)
       rewarded: {
@@ -52,13 +52,13 @@ const ADS_CONFIG = {
       interstitial: 'ca-app-pub-3940256099942544/4411468910',   // Google demo: Interstitial (iOS)
     },
     LIVE: {
-      appId: 'REPLACE_ME',
+      appId: 'ca-app-pub-1305027238754867~8750796861',
       rewarded: {
-        keep_riding: 'REPLACE_ME',
-        double_coins: 'REPLACE_ME',
-        daily_spin: 'REPLACE_ME',
+        keep_riding: 'ca-app-pub-1305027238754867/4981721053',
+        double_coins: 'ca-app-pub-1305027238754867/4981721053',
+        daily_spin: 'ca-app-pub-1305027238754867/4981721053',
       },
-      interstitial: 'REPLACE_ME',
+      interstitial: 'ca-app-pub-1305027238754867/2961228229',
     },
   },
 
