@@ -33,7 +33,7 @@
   const AD_STATE_KEY = 'routeRush.adState';
 
   const PRODUCTS = {
-    remove_ads: { id: 'remove_ads', title: 'Remove Ads', price: '$2.99', type: 'nonconsumable', note: 'Removes interstitial ads. Optional rewarded ads stay available.' },
+    remove_ads: { id: 'remove_ads', title: 'Remove Ads', price: '$2.99', type: 'nonconsumable', note: 'Removes all ads. Keep Riding, Double Coins and the Daily Spin work without watching one.' },
     coins_1000: { id: 'coins_1000', title: '1,000 coins', price: '$0.99', type: 'consumable', coins: 1000 },
     coins_6000: { id: 'coins_6000', title: '6,000 coins', price: '$4.99', type: 'consumable', coins: 6000 },
     coins_15000: { id: 'coins_15000', title: '15,000 coins', price: '$9.99', type: 'consumable', coins: 15000 },
@@ -103,7 +103,7 @@
   }
   // Preload so the next ad shows instantly.
   function loadRewarded(adId) {
-    if (!admob.ready || !adId || admob.loaded[adId] || admob.loading[adId]) return;
+    if (!admob.ready || !adId || admob.loaded[adId] || admob.loading[adId] || owns('remove_ads')) return;
     admob.loading[adId] = true;
     AdMob.prepareRewardVideoAd(adOpts(adId)).then(() => {
       admob.loading[adId] = false; admob.loaded[adId] = true; admob.retryMs[adId] = 0;
@@ -207,8 +207,10 @@
   }
 
   // Rewarded ad: the player chose to watch; reward only if it finishes.
+  // "Remove Ads" owners get the reward straight away.
   function showRewardedAd(placement, onRewarded, onCancelled) {
     if (state.busy) return;
+    if (owns('remove_ads')) { if (onRewarded) onRewarded(); return; }   // paid for no ads at all: reward without one
     if (AdMob) {
       const adId = rewardedUnit(placement);
       if (!admob.ready || !admob.loaded[adId]) { notice(NO_AD); loadRewarded(adId); return; }   // nothing charged, nothing changes

@@ -4772,6 +4772,7 @@ function showGameOver() {
   ui.toast.textContent = '';
   adUI.overCoins.textContent = `+${game.runCoins} coins this run`;
   adUI.keep.classList.toggle('hidden', game.continued || game.overTitle !== 'Wipeout!');   // once per run
+  adUI.keep.querySelector('small').textContent = Monetization.owns('remove_ads') ? 'once per run' : 'watch an ad · once per run';
   Monetization.noteGameOver();
   showPanel(ui.over);
 }
@@ -4809,6 +4810,7 @@ function showDaySummary() {
   ui.sumScore.textContent = game.score - s.startScore;
   adUI.sumCoins.textContent = `+${s.coins}`;
   adUI.double.classList.toggle('hidden', !s.coins || s.coinsDoubled);
+  adUI.double.querySelector('small').textContent = Monetization.owns('remove_ads') ? 'no ad needed' : 'watch an ad';
   const parts = [];
   if (s.added) parts.push('Perfect day: +1 new subscriber');
   parts.push(`${subsNext} subscriber${subsNext === 1 ? '' : 's'} tomorrow`);
@@ -5759,13 +5761,13 @@ function drawWheel() {
 function spinUIState() {
   const done = spunToday();
   spinUI.go.disabled = done || spin.spinning;
-  spinUI.go.textContent = done ? 'COME BACK TOMORROW' : '▶ WATCH AD & SPIN';
+  spinUI.go.textContent = done ? 'COME BACK TOMORROW' : Monetization.owns('remove_ads') ? '▶ SPIN' : '▶ WATCH AD & SPIN';
   shopUI.spinBtn.textContent = done ? '🎡 SPUN TODAY' : '🎡 DAILY SPIN';
   shopUI.spinBtn.classList.toggle('done', done);
 }
 function showSpin() {
   game.state = 'menu';
-  spinUI.result.textContent = spunToday() ? 'You already spun today.' : 'Optional: watch a short ad for one free spin.';
+  spinUI.result.textContent = spunToday() ? 'You already spun today.' : Monetization.owns('remove_ads') ? 'One free spin every day.' : 'Optional: watch a short ad for one free spin.';
   spinUIState();
   drawWheel();
   showPanel(spinUI.panel);
