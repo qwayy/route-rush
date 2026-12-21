@@ -9,5 +9,10 @@
     "backgroundColor": "#1a1c2c",
     "contentInset": "never",
     "scrollEnabled": false
+  },
+  "plugins": {
+    "NativePurchases": {
+      "autoFinishTransactions": false
+    }
   }
 }

@@ -3,6 +3,8 @@
 // Release build of the Android app (the signed Google Play build): no debug
 // tools, no test labels, no placeholder store. Debug builds and the web keep them.
 const RELEASE_BUILD = !!(window.RRNative && RRNative.isRelease && RRNative.isRelease());
+// The store named in purchase messages (Apple rejects iPhone apps that mention Google Play).
+const STORE_NAME = window.Capacitor && Capacitor.getPlatform && Capacitor.getPlatform() === 'ios' ? 'the App Store' : 'Google Play';
 
 // =====================================================================
 //  ROUTE RUSH — prototype
@@ -5634,7 +5636,7 @@ function renderShop() {
   shopUI.tabs.querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b.dataset.tab === shopTab));
   shopUI.debugBtn.classList.toggle('hidden', !debug.hitAreas);
   shopUI.grid.innerHTML = '';
-  shopUI.note.textContent = shopTab === 'outfits' ? `Outfits for ${curRider().name}. Cosmetic only.` : shopTab === 'coins' ? (RELEASE_BUILD ? 'Paid securely through Google Play.' : 'Real-money purchases (placeholder store).') : shopTab === 'bikes' ? 'Paint jobs fit any bike. Bike models (perks) are earned in the Garage.' : 'Cosmetic only. Same speed and controls.';
+  shopUI.note.textContent = shopTab === 'outfits' ? `Outfits for ${curRider().name}. Cosmetic only.` : shopTab === 'coins' ? (RELEASE_BUILD ? `Paid securely through ${STORE_NAME}.` : 'Real-money purchases (placeholder store).') : shopTab === 'bikes' ? 'Paint jobs fit any bike. Bike models (perks) are earned in the Garage.' : 'Cosmetic only. Same speed and controls.';
   if (shopTab === 'coins') { renderStore(); return; }
   for (const it of shopItems(shopTab)) {
     const card = document.createElement('div');
@@ -5696,8 +5698,8 @@ function renderStore() {
         renderShop();
       }, (why) => {
         if (why === 'cancelled') return;
-        shopUI.msg.textContent = why === 'pending' ? 'Payment pending. It arrives as soon as Google Play confirms it.'
-          : why === 'store unavailable' ? 'Google Play store not available right now. Try again soon.' : `Purchase failed: ${why}`;
+        shopUI.msg.textContent = why === 'pending' ? `Payment pending. It arrives as soon as ${STORE_NAME} confirms it.`
+          : why === 'store unavailable' ? `Could not reach ${STORE_NAME} right now. Try again soon.` : `Purchase failed: ${why}`;
       });
     });
     card.appendChild(b);
@@ -5720,7 +5722,7 @@ document.querySelectorAll('.restore-btn').forEach((b) => b.addEventListener('cli
   sfx.click();
   Monetization.restorePurchases((list) => {
     const tag = RELEASE_BUILD ? '' : ' (placeholder)';
-    const msg = !list ? 'Could not reach Google Play. Check your connection and try again.' : list.length ?`Restored: ${list.join(', ')}${tag}` : `Nothing to restore${tag}`;
+    const msg = !list ? `Could not reach ${STORE_NAME}. Check your connection and try again.` : list.length ?`Restored: ${list.join(', ')}${tag}` : `Nothing to restore${tag}`;
     document.querySelectorAll('.restore-msg').forEach((m) => { m.textContent = msg; });
   });
 }));

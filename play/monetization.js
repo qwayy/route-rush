@@ -299,9 +299,19 @@
   const GRANTED_KEY = 'routeRush.iapGranted';   // purchase tokens already paid out (consumables)
   const store = { started: false, granted: load(GRANTED_KEY, { tokens: [] }) };
 
-  // Pay out one Play purchase exactly once, then finish it with Google.
+  // The App Store reports purchases differently from Google Play: no
+  // purchaseState or purchaseToken. Give iPhone purchases the Play shape: a
+  // verified transaction is paid unless Apple refunded it (revocationDate),
+  // and its transactionId is its token.
+  function norm(tx) {
+    if (!tx || !isIOS) return tx;
+    return { ...tx, purchaseState: tx.revocationDate ? '2' : '1', purchaseToken: tx.transactionId, isAcknowledged: false };
+  }
+
+  // Pay out one store purchase exactly once, then finish it with the store.
   // Order matters: save what the player got first, then consume/acknowledge.
   async function settle(tx, announce) {
+    tx = norm(tx);
     const p = PRODUCTS[tx.productIdentifier];
     if (!p || tx.purchaseState !== '1' || !tx.purchaseToken) return null;   // unknown, or payment still pending
     if (p.type === 'nonconsumable') {
@@ -321,19 +331,23 @@
       if (state.onGrant) state.onGrant(p, announce);
       paid = true;
     }
-    await Store.consumePurchase({ purchaseToken: tx.purchaseToken }).catch(() => {});   // retried next launch if this fails
+    // Retried next launch if this fails. iPhone has no "consume": finishing the
+    // transaction (acknowledgePurchase) is what lets the pack be bought again.
+    await (isIOS ? Store.acknowledgePurchase({ purchaseToken: tx.purchaseToken })
+      : Store.consumePurchase({ purchaseToken: tx.purchaseToken })).catch(() => {});
     return paid ? p : null;
   }
 
   // Everything Play says this player owns: Remove Ads, plus any coin pack that
   // was paid for but never finished (app closed mid-purchase, slow payment).
   async function syncPurchases(announce) {
-    const { purchases } = await Store.getPurchases({ productType: 'inapp' });
+    const purchases = ((await Store.getPurchases({ productType: 'inapp' })).purchases || []).map(norm);
     const got = [];
-    for (const tx of purchases || []) { const p = await settle(tx, announce); if (p) got.push(p); }
-    // A refunded Remove Ads disappears from Play's list. (A failed query
-    // throws instead, so a network error never takes it away.)
-    if (state.owned.remove_ads && !(purchases || []).some((tx) => tx.productIdentifier === 'remove_ads' && tx.purchaseState === '1')) {
+    for (const tx of purchases) { const p = await settle(tx, announce); if (p) got.push(p); }
+    // A refunded Remove Ads disappears from Play's list (on iPhone it stays,
+    // marked refunded). A failed query throws instead, so a network error
+    // never takes it away.
+    if (state.owned.remove_ads && !purchases.some((tx) => tx.productIdentifier === 'remove_ads' && tx.purchaseState === '1')) {
       state.owned.remove_ads = false;
       save(PURCHASES_KEY, state.owned);
     }
@@ -348,6 +362,8 @@
       for (const sp of products || []) if (PRODUCTS[sp.identifier] && sp.priceString) PRODUCTS[sp.identifier].price = sp.priceString;
     }).catch(() => {});
     syncPurchases(true).catch(() => {});
+    // iPhone: payments that finish outside the shop (Ask to Buy approved later).
+    if (isIOS) Store.addListener('transactionUpdated', () => { if (!state.busy) syncPurchases(true).catch(() => {}); });
     // Coming back to the app may finish a pending payment.
     document.addEventListener('visibilitychange', () => { if (!document.hidden && !state.busy) syncPurchases(true).catch(() => {}); });
   }
@@ -366,7 +382,8 @@
     } catch (e) {
       close();
       const code = (e && e.code) || '', msg = (e && e.message) || '';
-      if (code === 'USER_CANCELED') { if (onFail) onFail('cancelled'); }
+      if (code === 'USER_CANCELED' || (isIOS && /cancel/i.test(msg))) {   // iPhone sends only a message
+        if (onFail) onFail('cancelled'); }
       else if (code === 'ITEM_ALREADY_OWNED') {   // paid before: pick it up instead of failing
         syncPurchases(false).then(() => { if (owns(p.id)) { if (onSuccess) onSuccess(p); } else if (onFail) onFail('failed'); }).catch(() => { if (onFail) onFail('failed'); });
       } else if (/pending/i.test(msg)) { if (onFail) onFail('pending'); }
