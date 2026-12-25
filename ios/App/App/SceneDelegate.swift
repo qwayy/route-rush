@@ -34,10 +34,24 @@ class GameViewController: CAPBridgeViewController {
     // Same storage the @capacitor/preferences plugin writes to (its default group).
     private static let prefsPrefix = "CapacitorStorage."
 
+    // Added here, not in webViewConfiguration(for:): Capacitor replaces that
+    // configuration's userContentController with its own right after calling
+    // it, which silently dropped window.RRNative (so every iPhone build ran as
+    // a test build). capacitorDidLoad() runs after Capacitor has set up its
+    // scripts and before the page loads, so a document-start script added to
+    // the same controller is in place for the first load.
+    override func capacitorDidLoad() {
+        super.capacitorDidLoad()
+        guard let controller = webView?.configuration.userContentController else { return }
+        controller.addUserScript(WKUserScript(source: Self.bridgeScript(), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        controller.add(KeepAwakeHandler(), name: "rrKeepAwake")
+    }
+
+    // The web Fullscreen API isn't needed in the app (it's already full
+    // screen) and on iOS it shows Safari's full-screen-website UI.
     override func webViewConfiguration(for instanceConfiguration: InstanceConfiguration) -> WKWebViewConfiguration {
         let config = super.webViewConfiguration(for: instanceConfiguration)
-        config.userContentController.addUserScript(WKUserScript(source: Self.bridgeScript(), injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        config.userContentController.add(KeepAwakeHandler(), name: "rrKeepAwake")
+        if #available(iOS 15.4, *) { config.preferences.isElementFullscreenEnabled = false }
         return config
     }
 
