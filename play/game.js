@@ -613,12 +613,21 @@ function resize() {
 
   document.documentElement.style.setProperty('--gx', `${view.offX}px`);   // pause button stays in the game's top-right corner
   document.documentElement.style.setProperty('--gy', `${view.offY}px`);
-  const sat = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sat')) || 0;
-  view.safeTop = Math.max(0, sat - view.offY) / view.scale;
+  lastSat = readSafeTop();
+  view.safeTop = Math.max(0, lastSat - view.offY) / view.scale;
 }
+// Height of the notch / Dynamic Island area in CSS px, measured with a hidden
+// element (reading env() through a CSS variable isn't reliable). On iPhone it
+// can still be 0 when the page first loads, so it's re-checked below.
+const satProbe = document.createElement('div');
+Object.assign(satProbe.style, { position: 'fixed', top: '0', left: '0', width: '0', height: 'env(safe-area-inset-top, 0px)', visibility: 'hidden', pointerEvents: 'none' });
+document.body.appendChild(satProbe);
+let lastSat = 0;
+function readSafeTop() { return satProbe.getBoundingClientRect().height || 0; }
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', resize);
 resize();
+setInterval(() => { if (readSafeTop() !== lastSat) resize(); }, 500);   // the HUD moves below the notch once iOS reports it
 
 // Saves go through SaveStore (saves.js): Capacitor Preferences in the app, localStorage on the web.
 const storage = {
