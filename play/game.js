@@ -4950,6 +4950,10 @@ async function copyText(text) {
 
 function maybeFullscreen() {
   if (!CONFIG.fullscreenOnTouch || lastPointerType !== 'touch') return;
+  // The apps are already full screen. On iOS the web Fullscreen API puts up
+  // Safari's full-screen-website mode (an X button and "typing" warnings).
+  const cap = window.Capacitor;
+  if (cap && cap.isNativePlatform && cap.isNativePlatform()) return;
   const el = document.documentElement;
   if (document.fullscreenElement || !el.requestFullscreen) return;
   el.requestFullscreen({ navigationUI: 'hide' })
